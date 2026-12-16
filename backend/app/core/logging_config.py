@@ -20,6 +20,8 @@ FORMATO = "%(asctime)s %(levelname)s [%(name)s] [req=%(request_id)s] %(message)s
 
 def configurar_logging(nivel: int = logging.INFO) -> None:
     """Configura o logger raiz uma vez. Chamado no lifespan do FastAPI."""
+    # Em INFO o httpx registra a URL completa, e a do tokeninfo leva o JWT do usuário.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     raiz = logging.getLogger()
     if any(isinstance(f, CorrelationIdFilter) for h in raiz.handlers for f in h.filters):
         return

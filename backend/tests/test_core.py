@@ -3,6 +3,7 @@ persistência atômica e métricas."""
 
 import asyncio
 import json
+import logging
 import time
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import pytest
 from app.core.cache import CacheTTL
 from app.core.catalogo import atrativos_do_destino, buscar_destino, haversine_km
 from app.core.circuit_breaker import CircuitBreaker, EstadoCircuito
+from app.core.logging_config import configurar_logging
 from app.core.metricas import Metricas
 from app.services import storage_service
 from app.services.clima_service import buscar_coordenadas_async, obter_clima_async, sigla_uf
@@ -264,3 +266,11 @@ def test_metricas_contam_status_e_latencia() -> None:
     assert s["requisicoes_total"] == 2 and s["conexoes_ativas"] == 0
     assert s["latencia_media_ms"] == 20.0 and s["conflitos_409"] == 1
     assert s["por_status"] == {"200": 1, "409": 1}
+
+
+def test_log_nao_expoe_token_da_url(caplog: pytest.LogCaptureFixture) -> None:
+    configurar_logging()
+    transporte = httpx.MockTransport(lambda _: httpx.Response(200))
+    with caplog.at_level(logging.INFO), httpx.Client(transport=transporte) as client:
+        client.get("https://exemplo.test/tokeninfo", params={"id_token": "segredo-jwt"})
+    assert "segredo-jwt" not in caplog.text
