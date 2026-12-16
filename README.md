@@ -142,9 +142,9 @@ use uma réplica só, e um reinício pede novo login.
 ## Deploy (Guara Cloud)
 
 1. **PostgreSQL**: no projeto, *New Service → Service Catalog → PostgreSQL*.
-2. **Aplicação**: novo serviço Web, método *GitHub (Dockerfile)*, raiz `/`, porta `8000`, 1 réplica.
-3. **Variáveis**: `DATABASE_URL` com a URL de conexão do banco, `PORT=8000`, `GOOGLE_CLIENT_ID`,
-   `GEMINI_API_KEY` e `SUPPORT_API_KEY`.
+2. **Aplicação**: no mesmo projeto, novo serviço Web, método *GitHub (Dockerfile)*, raiz `/`, 1 réplica.
+   A Guara define `PORT` e injeta `POSTGRES_URL` sozinha; não é preciso configurar nenhuma das duas.
+3. **Variáveis**: `GOOGLE_CLIENT_ID`, `GEMINI_API_KEY` e `SUPPORT_API_KEY`.
 4. **Login Google**: no Google Cloud Console, inclua o domínio `https://` do deploy nas origens
    JavaScript autorizadas do Client ID. Sem isso só o modo visitante funciona.
 5. Confira `/readyz`: deve mostrar `"banco": "conectado"`.

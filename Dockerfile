@@ -5,7 +5,7 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci
 COPY frontend/ ./
 # "/" = a SPA chama a API no mesmo domínio. O Client ID do Google é público.
-ARG VITE_GOOGLE_CLIENT_ID=776335673676-dk7od4ljhh43bio4bppf94i8ou0u9v9i.apps.googleusercontent.com
+ARG VITE_GOOGLE_CLIENT_ID=1010130686286-2oisrs8uh1rn1mnkkjmg4dte86c327gl.apps.googleusercontent.com
 ENV VITE_API_BASE_URL=/ VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
 RUN npm run build
 
