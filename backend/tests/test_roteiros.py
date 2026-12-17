@@ -582,6 +582,21 @@ def test_prompt_segue_a_diretriz_de_concisao() -> None:
     assert "Encontro dos Rios" in prompt and "clima indisponível" in prompt
 
 
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "Olá! Fortaleza é uma ótima escolha. Qual ritmo você prefere: tranquilo ou intenso?",
+        "Perfeito, uma viagem a dois! Vocês preferem um ritmo tranquilo ou intenso?\nE na comida?",
+        "Claro!",
+    ],
+)
+def test_limpeza_nunca_apaga_a_resposta_do_chat(texto: str) -> None:
+    """Respostas de uma linha só que começam com saudação eram apagadas por inteiro."""
+    limpo = limpar_formato_texto(texto)
+    assert limpo
+    assert texto.splitlines()[0] in limpo or limpo == texto
+
+
 def test_limpeza_remove_markdown_e_saudacao() -> None:
     texto = "Olá! Claro, aqui vai:\n**📍 IDENTIDADE:** cidade *linda*\n\n\n\n# Fim"
     assert limpar_formato_texto(texto) == "📍 IDENTIDADE: cidade linda\n\n Fim"

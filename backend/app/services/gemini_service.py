@@ -790,8 +790,17 @@ def limpar_formato_texto(texto: str) -> str:
     saudacao = re.compile(
         r"^(ol[aá]|oi|claro|com certeza|certamente|aqui est[aá]|segue|perfeito)\b", re.IGNORECASE
     )
-    linhas = [ln.rstrip() for ln in sem_marcacao.splitlines() if not saudacao.match(ln.strip())]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(linhas)).strip()
+
+    def so_saudacao(linha: str) -> bool:
+        # "Olá!" ou "Claro, aqui está o roteiro:" saem; uma linha que começa com "Olá!" e
+        # continua com a pergunta ao viajante fica.
+        linha = linha.strip()
+        return bool(saudacao.match(linha)) and len(linha) <= 60 and linha.endswith(("!", ":", "."))
+
+    linhas = [ln.rstrip() for ln in sem_marcacao.splitlines() if not so_saudacao(ln)]
+    limpo = re.sub(r"\n{3,}", "\n\n", "\n".join(linhas)).strip()
+    # Nunca devolve vazio quando o modelo respondeu algo.
+    return limpo or sem_marcacao.strip()
 
 
 def guia_contingencia(
