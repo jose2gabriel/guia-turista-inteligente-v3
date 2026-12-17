@@ -24,13 +24,13 @@ from uuid import uuid4
 
 from fastapi import APIRouter, Request, Response, status
 
-from app.core.dependencies import Config, HttpClient, Sessoes, SuporteAutorizado
+from app.core.dependencies import ERRO_SUPORTE, Config, HttpClient, Sessoes, SuporteAutorizado
 from app.core.logging_config import request_id_atual
 from app.routers.telemetria import telemetria as obter_telemetria
 from app.schemas.dlq import RegistroFalhaDLQ
 from app.services.incidentes_service import registrar_e_despachar_incidente
 
-router = APIRouter(prefix="/api/v1/suporte", tags=["Suporte"])
+router = APIRouter(prefix="/api/v1/suporte", tags=["Suporte"], responses=ERRO_SUPORTE)
 
 
 @router.get("/status", summary="Estado operacional da aplicação")

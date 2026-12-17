@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from app.core.cache import cache
 from app.core.circuit_breaker import EstadoCircuito, todos_breakers
-from app.core.dependencies import Sessoes, obter_suporte_autorizado
+from app.core.dependencies import ERRO_SUPORTE, Sessoes, obter_suporte_autorizado
 from app.core.metricas import metricas
 from app.services.storage_service import contar_roteiros
 
@@ -23,11 +23,13 @@ router = APIRouter(
     prefix="/api/v1/telemetria",
     tags=["Telemetria"],
     dependencies=[Depends(obter_suporte_autorizado)],
+    responses=ERRO_SUPORTE,
 )
 
 router_metrics = APIRouter(
     tags=["Telemetria"],
     dependencies=[Depends(obter_suporte_autorizado)],
+    responses=ERRO_SUPORTE,
 )
 
 # Últimos eventos de auditoria recebidos (só em memória, para consulta rápida).

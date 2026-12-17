@@ -85,13 +85,23 @@ def _gravar(dados: dict[str, Any]) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _listar(user_id: str, persistente: bool) -> list[dict[str, Any]]:
+def _listar(
+    user_id: str, persistente: bool, skip: int = 0, limit: int | None = None
+) -> list[dict[str, Any]]:
+    fim = None if limit is None else skip + limit
     if not persistente:
-        return deepcopy(_memoria_visitantes.get(user_id, []))
+        return deepcopy(_memoria_visitantes.get(user_id, [])[skip:fim])
     if banco_configurado():
-        return roteiro_repository.listar(user_id)
+        return roteiro_repository.listar(user_id, skip, limit)
     with _lock_arquivo:
-        return _ler()["usuarios"].get(user_id, {}).get("viagens", [])
+        return _ler()["usuarios"].get(user_id, {}).get("viagens", [])[skip:fim]
+
+
+def _buscar(user_id: str, roteiro_id: str, persistente: bool) -> dict[str, Any] | None:
+    if persistente and banco_configurado():
+        return roteiro_repository.buscar(user_id, roteiro_id)
+    viagens = _listar(user_id, persistente)
+    return next((r for r in viagens if r.get("id") == roteiro_id), None)
 
 
 def _salvar(user_id: str, roteiro: dict[str, Any], persistente: bool) -> None:
@@ -172,8 +182,10 @@ async def registrar_usuario(perfil: UsuarioPerfil) -> None:
         await asyncio.to_thread(roteiro_repository.registrar_usuario, perfil)
 
 
-async def listar_viagens(user_id: str, persistente: bool) -> list[dict[str, Any]]:
-    return await asyncio.to_thread(_listar, user_id, persistente)
+async def listar_viagens(
+    user_id: str, persistente: bool, skip: int = 0, limit: int | None = None
+) -> list[dict[str, Any]]:
+    return await asyncio.to_thread(_listar, user_id, persistente, skip, limit)
 
 
 async def salvar_nova_viagem(user_id: str, roteiro: dict[str, Any], persistente: bool) -> None:
@@ -182,8 +194,7 @@ async def salvar_nova_viagem(user_id: str, roteiro: dict[str, Any], persistente:
 
 
 async def buscar_viagem(user_id: str, roteiro_id: str, persistente: bool) -> dict[str, Any] | None:
-    viagens = await listar_viagens(user_id, persistente)
-    return next((r for r in viagens if r.get("id") == roteiro_id), None)
+    return await asyncio.to_thread(_buscar, user_id, roteiro_id, persistente)
 
 
 async def marcar_visita(

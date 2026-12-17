@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, Request
 
-from app.core.dependencies import UsuarioAtivo
+from app.core.dependencies import ERRO_SESSAO, UsuarioAtivo
 from app.schemas.chat import ChatRequest, ChatResponse
 from app.services.chat_service import responder_chat
 from app.services.gemini_service import selecionar_idioma, selecionar_idioma_cabecalho
@@ -10,7 +10,12 @@ from app.services.gemini_service import selecionar_idioma, selecionar_idioma_cab
 router = APIRouter(prefix="/api/v1/chat", tags=["Chat IA"])
 
 
-@router.post("/mensagem", response_model=ChatResponse, summary="Próxima resposta da IA no diálogo")
+@router.post(
+    "/mensagem",
+    response_model=ChatResponse,
+    summary="Próxima resposta da IA no diálogo",
+    responses=ERRO_SESSAO,
+)
 async def mensagem(payload: ChatRequest, request: Request, _usuario: UsuarioAtivo) -> ChatResponse:
     # O idioma explícito do corpo vence; senão vale o Accept-Language propagado pela SPA.
     idioma = (

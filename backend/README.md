@@ -18,6 +18,8 @@ uvicorn app.main:app --reload --port 8001
 - API: http://localhost:8001 · Swagger: http://localhost:8001/docs · ReDoc: http://localhost:8001/redoc
 - Probes: `/healthz` e `/readyz` · Prometheus: `/metrics`
 - Testes (sem internet, provedores simulados): `pytest -v`
+- Cobertura: `pytest --cov=app`
+- Lint: `ruff check .`
 - Lint e formatação: `ruff check app tests` e `ruff format app tests`
 
 Sem `GEMINI_API_KEY` o guia usa a contingência (montada com o catálogo e o clima real).
@@ -71,7 +73,8 @@ Todas as rotas de roteiro exigem o header `X-User-Id` de uma sessão ativa (401 
 | `POST /api/v1/roteiros/stream-guia` | Guia por IA em Server-Sent Events (`data: {"chunk", "done"}`) |
 | `POST /api/v1/roteiros/custos` | Calculadora de combustível/energia, pedágio, emissões e rateio |
 | `POST /api/v1/roteiros/exportar/gpx` | `{ roteiro_id }` → arquivo GPX 1.1 |
-| `GET /api/v1/roteiros/minhas-viagens` | Histórico do usuário |
+| `GET /api/v1/roteiros/minhas-viagens` | Histórico do usuário, do mais recente ao mais antigo. Paginação opcional: `?skip=0&limit=50` |
+| `GET /api/v1/roteiros/{id}` | Um roteiro salvo (404 se não existir ou for de outro usuário) |
 | `DELETE /api/v1/roteiros/{id}` | Exclui um roteiro |
 | `PATCH /api/v1/roteiros/{id}/visitas` | `{ atrativo_id, visitado }` |
 | `POST /api/v1/roteiros/{id}/compartilhar` | `{ canal: email\|whatsapp, destinatario, nome_destinatario? }` → 202 com `protocolo`. Publica `turismo.roteiro.despachar` no n8n em BackgroundTasks (falha vai para a DLQ) |

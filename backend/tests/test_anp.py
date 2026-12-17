@@ -1,10 +1,9 @@
 """Testes da integração com o cadastro de postos da ANP."""
 
 import asyncio
+from datetime import date
 
 import httpx
-
-from datetime import date
 
 from app.services import anp_service
 

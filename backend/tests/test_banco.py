@@ -11,8 +11,10 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from fastapi.testclient import TestClient
-from sqlalchemy import event, func, select
+from sqlalchemy import event, func, inspect, select, text
 
 from app.core.config import Settings, obter_settings
 from app.core.database import abrir_sessao, obter_engine
@@ -22,6 +24,7 @@ from app.schemas.auth import UsuarioPerfil
 from app.services import roteiro_repository, storage_service
 from tests.conftest import ROTEIRO_PADRAO
 
+RAIZ_BACKEND = Path(__file__).parents[1]
 URL_POSTGRES = os.environ.get("TEST_DATABASE_URL", "")
 
 
@@ -108,6 +111,44 @@ def test_um_usuario_nao_acessa_roteiro_de_outro(banco: None) -> None:
     assert roteiro_repository.atualizar("ana", "r1", lambda d: d.update(x=1)) is None
     assert roteiro_repository.remover("ana", "r1") is False
     assert roteiro_repository.listar("bia") == [{"id": "r1"}]
+
+
+def test_consulta_individual_respeita_o_dono(
+    banco: None, client: TestClient, usuario_google: dict[str, str]
+) -> None:
+    roteiro_repository.registrar_usuario(_perfil("bia"))
+    roteiro_repository.salvar("bia", {"id": "da-bia"}, 50)
+    criado = client.post("/api/v1/roteiros/planejar", json=ROTEIRO_PADRAO, headers=usuario_google)
+    r = client.get(f"/api/v1/roteiros/{criado.json()['id']}", headers=usuario_google)
+    assert r.status_code == 200 and r.json() == criado.json()
+    assert client.get("/api/v1/roteiros/da-bia", headers=usuario_google).status_code == 404
+
+
+def test_paginacao_tem_ordem_estavel(banco: None) -> None:
+    roteiro_repository.registrar_usuario(_perfil("ana"))
+    # Mesmo instante em todos: só o desempate pelo id garante páginas sem repetição.
+    for rid in ("c", "a", "d", "b"):
+        roteiro_repository.salvar(
+            "ana", {"id": rid, "criado_em": "2026-12-01T10:00:00+00:00"}, 50
+        )
+    paginas = [roteiro_repository.listar("ana", skip, 2) for skip in (0, 2, 4)]
+    assert [[r["id"] for r in p] for p in paginas] == [["a", "b"], ["c", "d"], []]
+
+
+def test_migrations_criam_o_mesmo_esquema_dos_models(banco: None) -> None:
+    engine = obter_engine()
+    Base.metadata.drop_all(engine)
+    config = Config(RAIZ_BACKEND / "alembic.ini")
+    config.set_main_option("script_location", str(RAIZ_BACKEND / "migrations"))
+    try:
+        command.upgrade(config, "head")
+        command.check(config)  # falha se um model mudou sem migration
+        assert {"usuarios", "roteiros"} <= set(inspect(engine).get_table_names())
+    finally:
+        command.downgrade(config, "base")
+        with engine.begin() as conexao:
+            conexao.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    assert inspect(engine).get_table_names() == []
 
 
 def test_novo_login_atualiza_sem_duplicar_nem_perder_roteiros(banco: None) -> None:

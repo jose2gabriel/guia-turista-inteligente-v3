@@ -23,14 +23,25 @@ def registrar_usuario(perfil: UsuarioPerfil) -> None:
         )
 
 
-def listar(user_id: str) -> list[dict[str, Any]]:
+def listar(user_id: str, skip: int = 0, limit: int | None = None) -> list[dict[str, Any]]:
     consulta = (
         select(Roteiro.dados)
         .where(Roteiro.usuario_id == user_id)
-        .order_by(Roteiro.criado_em.desc())
+        # O id desempata, para a paginação não repetir nem pular itens do mesmo instante.
+        .order_by(Roteiro.criado_em.desc(), Roteiro.id)
+        .offset(skip)
+        .limit(limit)
     )
     with abrir_sessao() as sessao:
         return list(sessao.scalars(consulta))
+
+
+def buscar(user_id: str, roteiro_id: str) -> dict[str, Any] | None:
+    consulta = select(Roteiro.dados).where(
+        Roteiro.id == roteiro_id, Roteiro.usuario_id == user_id
+    )
+    with abrir_sessao() as sessao:
+        return sessao.scalar(consulta)
 
 
 def salvar(user_id: str, roteiro: dict[str, Any], limite: int) -> None:

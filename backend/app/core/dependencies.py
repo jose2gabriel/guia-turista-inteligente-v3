@@ -19,14 +19,46 @@ Segurança:
     - Não expõe valores de chaves ou credenciais.
 """
 
-from typing import Annotated
+import secrets
+from typing import Annotated, Any
 
 import httpx
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Security, status
+from fastapi.security import APIKeyHeader
 
 from app.core.config import Settings, obter_settings
 from app.schemas.auth import UsuarioPerfil
 from app.services.sessao_service import RegistroSessoes
+
+# auto_error=False: as mensagens e os códigos de erro continuam definidos aqui. Os esquemas
+# fazem o Swagger mostrar o botão "Authorize".
+esquema_usuario = APIKeyHeader(
+    name="X-User-Id",
+    scheme_name="Sessão do usuário",
+    description="`user_id` devolvido por /api/v1/auth/google ou /api/v1/auth/visitante.",
+    auto_error=False,
+)
+esquema_suporte = APIKeyHeader(
+    name="X-Support-Key",
+    scheme_name="Chave de suporte",
+    description="Valor de SUPPORT_API_KEY, só para a equipe de suporte.",
+    auto_error=False,
+)
+
+
+def erros_http(**descricoes: str) -> dict[int | str, dict[str, Any]]:
+    """Documenta respostas de erro no OpenAPI: erros_http(e404="Roteiro não encontrado.")."""
+    return {
+        int(codigo[1:]): {
+            "description": descricao,
+            "content": {"application/json": {"example": {"detail": descricao}}},
+        }
+        for codigo, descricao in descricoes.items()
+    }
+
+
+ERRO_SESSAO = erros_http(e401="Sessão ausente, expirada ou inexistente.")
+ERRO_SUPORTE = erros_http(e403="Acesso restrito à equipe de suporte.")
 
 
 def obter_http_client(request: Request) -> httpx.AsyncClient:
@@ -40,7 +72,7 @@ def obter_sessoes(request: Request) -> RegistroSessoes:
 
 async def obter_usuario_ativo(
     sessoes: Annotated[RegistroSessoes, Depends(obter_sessoes)],
-    x_user_id: Annotated[str | None, Header()] = None,
+    x_user_id: Annotated[str | None, Security(esquema_usuario)],
 ) -> UsuarioPerfil:
     """Usuário identificado pelo header X-User-Id. 401 se ausente, desconhecido ou expirado."""
     if not x_user_id:
@@ -57,10 +89,13 @@ async def obter_usuario_ativo(
 
 async def obter_suporte_autorizado(
     config: Annotated[Settings, Depends(obter_settings)],
-    x_support_key: Annotated[str | None, Header()] = None,
+    x_support_key: Annotated[str | None, Security(esquema_suporte)],
 ) -> None:
     """Autoriza operações administrativas mediante X-Support-Key."""
-    if not config.support_api_key or x_support_key != config.support_api_key:
+    # compare_digest leva o mesmo tempo acertando ou errando: não revela a chave aos poucos.
+    if not config.support_api_key or not secrets.compare_digest(
+        (x_support_key or "").encode(), config.support_api_key.encode()
+    ):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             detail="Acesso restrito à equipe de suporte.",

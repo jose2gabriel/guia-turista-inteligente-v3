@@ -22,24 +22,21 @@ import logging
 import time
 import traceback
 from collections.abc import Awaitable
-
-import httpx
-
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import uuid4
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response, status
+import httpx
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request, Response, status
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.core.catalogo import DESTINOS, atrativos_do_destino, slug
 from app.core.circuit_breaker import obter_breaker
-from app.core.dependencies import HttpClient, UsuarioAtivo
-from app.core.metricas import metricas
+from app.core.dependencies import ERRO_SESSAO, HttpClient, UsuarioAtivo, erros_http
 from app.core.logging_config import request_id_atual
-
-from app.schemas.dlq import RegistroFalhaDLQ
+from app.core.metricas import metricas
 from app.schemas.auth import UsuarioPerfil
+from app.schemas.dlq import RegistroFalhaDLQ
 from app.schemas.roteiros import (
     AltimetriaInfo,
     AtrativoItem,
@@ -61,7 +58,18 @@ from app.schemas.roteiros import (
 
 # Serviços
 from app.services import despacho_service, incidentes_service, storage_service
+from app.services.altimetria_service import (
+    altimetria_fallback,
+    montar_altimetria,
+    obter_perfil_altimetrico_async,
+)
 from app.services.anp_service import buscar_postos_proximos, obter_cadastro_anp
+from app.services.clima_service import (
+    buscar_coordenadas_async,
+    clima_fallback,
+    local_fallback,
+    obter_clima_async,
+)
 from app.services.custos_service import calcular_custos
 from app.services.gemini_service import (
     eventos_sse_guia,
@@ -71,17 +79,6 @@ from app.services.gemini_service import (
 )
 from app.services.gpx_service import gerar_gpx, nome_arquivo_gpx
 from app.services.postos_service import calcular_paradas
-from app.services.altimetria_service import (
-    altimetria_fallback,
-    montar_altimetria,
-    obter_perfil_altimetrico_async,
-)
-from app.services.clima_service import (
-    buscar_coordenadas_async,
-    clima_fallback,
-    local_fallback,
-    obter_clima_async,
-)
 from app.services.rota_service import (
     RotaCalculada,
     SemRotaRodoviaria,
@@ -94,6 +91,8 @@ from app.services.rota_service import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/roteiros", tags=["Roteiros"])
+
+ERRO_ROTEIRO = ERRO_SESSAO | erros_http(e404="Roteiro não encontrado.")
 
 # Idempotência: o mesmo usuário não dispara duas vezes o mesmo roteiro ao mesmo tempo.
 REQUISICOES_ATIVAS: set[str] = set()
@@ -182,11 +181,11 @@ async def consultar_altimetria(
     "/planejar",
     response_model=RoteiroResponse,
     summary="Planeja o roteiro (orquestração concorrente)",
-    responses={
-        500: {
-            "description": "Falha inesperada no planejamento do roteiro."
-        }
-    },
+    responses=ERRO_SESSAO
+    | erros_http(
+        e409="Já existe uma requisição em andamento para este mesmo roteiro.",
+        e500="Não foi possível gerar o roteiro no momento.",
+    ),
 )
 async def planejar_roteiro(
     payload: RoteiroRequest,
@@ -350,6 +349,7 @@ async def planejar_roteiro(
     "/mapa-rota",
     response_model=MapaRotaResponse,
     summary="Geometria, rotas alternativas, relevo, paradas e custos",
+    responses=ERRO_SESSAO | erros_http(e404="Não há rota rodoviária entre esses pontos."),
 )
 async def mapa_rota(
     payload: MapaRotaRequest, client: HttpClient, _usuario: UsuarioAtivo
@@ -471,7 +471,9 @@ async def stream_guia_ia(payload: GuiaStreamRequest, request: Request) -> Stream
     )
 
 
-@router.post("/exportar/gpx", summary="Download do roteiro salvo em GPX 1.1")
+@router.post(
+    "/exportar/gpx", summary="Download do roteiro salvo em GPX 1.1", responses=ERRO_ROTEIRO
+)
 async def exportar_gpx(payload: GpxRequest, usuario: UsuarioAtivo) -> Response:
     roteiro = await storage_service.buscar_viagem(
         usuario.user_id, payload.roteiro_id, _persistente(usuario)
@@ -490,13 +492,34 @@ async def exportar_gpx(payload: GpxRequest, usuario: UsuarioAtivo) -> Response:
 # ---------------------------------------------------------------------------
 
 
-@router.get("/minhas-viagens", summary="Viagens salvas do usuário ativo (X-User-Id)")
-async def minhas_viagens(usuario: UsuarioAtivo) -> list[dict[str, Any]]:
-    return await storage_service.listar_viagens(usuario.user_id, _persistente(usuario))
+@router.get(
+    "/minhas-viagens",
+    summary="Viagens salvas do usuário ativo, da mais recente para a mais antiga",
+    # Só documenta: viagens salvas por versões antigas podem não ter todos os campos atuais.
+    responses=ERRO_SESSAO | {200: {"model": list[RoteiroResponse]}},
+)
+async def minhas_viagens(
+    usuario: UsuarioAtivo,
+    skip: Annotated[int, Query(ge=0, description="Quantas viagens pular")] = 0,
+    limit: Annotated[
+        int,
+        Query(
+            ge=1,
+            le=storage_service.MAX_VIAGENS_POR_USUARIO,
+            description="Máximo de viagens na resposta",
+        ),
+    ] = storage_service.MAX_VIAGENS_POR_USUARIO,
+) -> list[dict[str, Any]]:
+    return await storage_service.listar_viagens(
+        usuario.user_id, _persistente(usuario), skip, limit
+    )
 
 
 @router.delete(
-    "/{roteiro_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Exclui um roteiro salvo"
+    "/{roteiro_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Exclui um roteiro salvo",
+    responses=ERRO_ROTEIRO,
 )
 async def excluir_roteiro(roteiro_id: str, usuario: UsuarioAtivo) -> Response:
     if not await storage_service.remover_viagem(usuario.user_id, roteiro_id, _persistente(usuario)):
@@ -504,7 +527,11 @@ async def excluir_roteiro(roteiro_id: str, usuario: UsuarioAtivo) -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.patch("/{roteiro_id}/visitas", summary="Marca um atrativo como visitado")
+@router.patch(
+    "/{roteiro_id}/visitas",
+    summary="Marca um atrativo como visitado",
+    responses=ERRO_ROTEIRO | {200: {"model": RoteiroResponse}},
+)
 async def marcar_visita(
     roteiro_id: str, payload: VisitaUpdate, usuario: UsuarioAtivo
 ) -> dict[str, Any]:
@@ -529,6 +556,7 @@ async def marcar_visita(
     "/{roteiro_id}/compartilhar",
     status_code=status.HTTP_202_ACCEPTED,
     summary="Envia o roteiro por E-mail ou WhatsApp (n8n, em segundo plano)",
+    responses=ERRO_ROTEIRO,
 )
 async def compartilhar(
     roteiro_id: str,
@@ -565,3 +593,18 @@ async def destinos() -> list[dict[str, Any]]:
         {"cidade": d.cidade, "uf": d.uf, "lat": d.lat, "lon": d.lon, "resumo": d.resumo}
         for d in DESTINOS
     ]
+
+
+# Depois das rotas GET fixas: antes delas, "destinos" seria lido como um roteiro_id.
+@router.get(
+    "/{roteiro_id}",
+    summary="Consulta um roteiro salvo",
+    responses=ERRO_ROTEIRO | {200: {"model": RoteiroResponse}},
+)
+async def consultar_roteiro(roteiro_id: str, usuario: UsuarioAtivo) -> dict[str, Any]:
+    roteiro = await storage_service.buscar_viagem(
+        usuario.user_id, roteiro_id, _persistente(usuario)
+    )
+    if roteiro is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Roteiro não encontrado.")
+    return roteiro

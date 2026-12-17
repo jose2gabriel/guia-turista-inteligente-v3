@@ -32,8 +32,8 @@ import httpx
 import pytest
 
 from app.core.config import obter_settings
-from app.services.n8n_service import enviar_evento
 from app.schemas.eventos import EventoIntegracao
+from app.services.n8n_service import enviar_evento
 
 
 def test_enviar_evento_com_sucesso(monkeypatch: pytest.MonkeyPatch) -> None:

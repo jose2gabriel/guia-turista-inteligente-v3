@@ -160,7 +160,7 @@ use uma réplica só, e um reinício pede novo login.
 ## Testes
 
 ```bash
-cd backend && .venv/bin/pytest -q        # 274 testes (7 exigem TEST_DATABASE_URL, ver tests/test_banco.py)
+cd backend && .venv/bin/pytest -q        # 287 testes (10 exigem TEST_DATABASE_URL, ver tests/test_banco.py)
 cd frontend && npm test && npm run lint  # 26 testes
 ```
 

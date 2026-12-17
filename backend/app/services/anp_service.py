@@ -13,7 +13,6 @@ from app.core.catalogo import haversine_km
 from app.core.config import obter_settings
 from app.schemas.roteiros import PostoCombustivel
 
-
 logger = logging.getLogger(__name__)
 
 # Cache dos dados cadastrais da ANP por seis horas.
@@ -42,18 +41,18 @@ def _normalizar_coordenada(valor: Any) -> float:
 
     try:
         return float(texto.replace(",", "."))
-    except ValueError:
+    except ValueError as erro:
         partes = texto.split(":")
 
         if len(partes) != 3:
-            raise ValueError("Formato de coordenada inválido.")
+            raise ValueError("Formato de coordenada inválido.") from erro
 
         graus = float(partes[0].replace(",", "."))
         minutos = float(partes[1].replace(",", "."))
         segundos = float(partes[2].replace(",", "."))
 
         if not (0 <= minutos < 60 and 0 <= segundos < 60):
-            raise ValueError("Minutos ou segundos inválidos.")
+            raise ValueError("Minutos ou segundos inválidos.") from erro
 
         sinal = -1 if texto.startswith("-") else 1
 

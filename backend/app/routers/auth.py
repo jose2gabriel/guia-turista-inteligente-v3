@@ -10,7 +10,14 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import ValidationError
 
-from app.core.dependencies import Config, HttpClient, Sessoes, UsuarioAtivo
+from app.core.dependencies import (
+    ERRO_SESSAO,
+    Config,
+    HttpClient,
+    Sessoes,
+    UsuarioAtivo,
+    erros_http,
+)
 from app.schemas.auth import LoginResponse, LogoutRequest, TokenGoogleRequest, UsuarioPerfil
 from app.services.storage_service import descartar_visitante, registrar_usuario
 
@@ -42,7 +49,15 @@ async def verificar_token_google(
     return dados
 
 
-@router.post("/google", response_model=LoginResponse, summary="Login com Google (JWT)")
+@router.post(
+    "/google",
+    response_model=LoginResponse,
+    summary="Login com Google (JWT)",
+    responses=erros_http(
+        e401="Token do Google inválido ou expirado.",
+        e503="Login com Google ou banco de dados indisponível.",
+    ),
+)
 async def login_google(
     payload: TokenGoogleRequest, client: HttpClient, sessoes: Sessoes, config: Config
 ) -> LoginResponse:
@@ -95,7 +110,12 @@ async def login_visitante(sessoes: Sessoes) -> LoginResponse:
     return LoginResponse(usuario=perfil)
 
 
-@router.get("/sessao", response_model=LoginResponse, summary="Perfil da sessão ativa (X-User-Id)")
+@router.get(
+    "/sessao",
+    response_model=LoginResponse,
+    summary="Perfil da sessão ativa (X-User-Id)",
+    responses=ERRO_SESSAO,
+)
 async def sessao_atual(usuario: UsuarioAtivo) -> LoginResponse:
     return LoginResponse(usuario=usuario)
 

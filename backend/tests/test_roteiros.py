@@ -314,6 +314,38 @@ def test_historico_isolado_por_usuario(
     assert [v["destino"]["cidade"] for v in do_google] == ["Fortaleza"]
 
 
+@pytest.mark.parametrize("sessao", ["visitante", "usuario_google"])
+def test_consulta_individual_e_paginacao(
+    client: TestClient, request: pytest.FixtureRequest, sessao: str
+) -> None:
+    headers = request.getfixturevalue(sessao)
+    url = "/api/v1/roteiros"
+    antigo = planejar(client, headers).json()
+    novo = planejar(client, headers, destino_cidade="Fortaleza").json()
+
+    def ids(**params: int) -> list[str]:
+        r = client.get(f"{url}/minhas-viagens", params=params, headers=headers)
+        return [v["id"] for v in r.json()]
+
+    # Sem parâmetros continua devolvendo tudo, como o frontend espera.
+    assert ids() == [novo["id"], antigo["id"]]
+    assert ids(limit=1) == [novo["id"]]
+    assert ids(skip=1, limit=1) == [antigo["id"]]
+    assert ids(skip=2) == []
+
+    assert client.get(f"{url}/{antigo['id']}", headers=headers).json() == antigo
+    assert client.get(f"{url}/nao-existe", headers=headers).status_code == 404
+    assert client.get(f"{url}/{antigo['id']}").status_code == 401
+
+
+@pytest.mark.parametrize("params", [{"skip": -1}, {"limit": 0}, {"limit": 51}])
+def test_paginacao_invalida(
+    client: TestClient, visitante: dict[str, str], params: dict[str, int]
+) -> None:
+    r = client.get("/api/v1/roteiros/minhas-viagens", params=params, headers=visitante)
+    assert r.status_code == 422
+
+
 def test_marcar_visita_e_excluir(client: TestClient, usuario_google: dict[str, str]) -> None:
     roteiro = planejar(client, usuario_google).json()
     atrativo = roteiro["atrativos"][0]["id"]

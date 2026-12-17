@@ -52,6 +52,17 @@ def test_cors_bloqueia_origem_desconhecida(client: TestClient) -> None:
     assert "access-control-allow-origin" not in r.headers
 
 
+def test_openapi_documenta_autenticacao_e_erros(client: TestClient) -> None:
+    doc = client.get("/openapi.json").json()
+    cabecalhos = {e["name"] for e in doc["components"]["securitySchemes"].values()}
+    assert cabecalhos == {"X-User-Id", "X-Support-Key"}
+    roteiro = doc["paths"]["/api/v1/roteiros/{roteiro_id}"]["get"]
+    assert roteiro["security"] and {"200", "401", "404"} <= roteiro["responses"].keys()
+    suporte = doc["paths"]["/api/v1/suporte/status"]["get"]
+    assert suporte["security"] and "403" in suporte["responses"]
+    assert "security" not in doc["paths"]["/api/v1/roteiros/destinos"]["get"]
+
+
 def test_documentacao_openapi_disponivel(client: TestClient) -> None:
     caminhos = client.get("/openapi.json").json()["paths"]
     for rota in (
